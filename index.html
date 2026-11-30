@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>DONAT KENTANG OHANA — Sistem Order &amp; Kasir</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Firebase SDK v8 (Kompatibel penuh Android 4.0+) -->
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+  <!-- QR Code Generator ringan ES5 -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+</head>
+<body>
+
+<div id="app-wrapper">
+  <!-- HEADER UTAMA -->
+  <header class="top-bar">
+    <div class="brand-info">
+      <div class="brand-title">DONAT KENTANG OHANA</div>
+      <div class="brand-sub">IG: @donat.o.hana | WA: 081333640915</div>
+    </div>
+    <div class="conn-badge" id="conn-status">Menghubungkan...</div>
+  </header>
+
+  <!-- NAVIGASI ROLE (Tampil saat belum login) -->
+  <nav class="role-tabs" id="role-nav">
+    <button type="button" class="tab-btn active" id="tab-client" onclick="switchPortal('client')">Order Pembeli</button>
+    <button type="button" class="tab-btn" id="tab-kasir" onclick="switchPortal('kasir')">Kasir</button>
+    <button type="button" class="tab-btn" id="tab-owner" onclick="switchPortal('owner')">Owner</button>
+  </nav>
+
+  <!-- ========================================================= -->
+  <!-- 1. PORTAL PEMBELI (SCAN QR + TIMER 10 MENIT)              -->
+  <!-- ========================================================= -->
+  <section id="portal-client" class="portal-section">
+    <!-- Form Login Pembeli -->
+    <div id="client-login-box" class="card">
+      <h2 class="card-title">Selamat Datang di Donat Kentang Ohana</h2>
+      <p class="info-text">Silakan masukkan data Anda dan Password Akses Booth (tertera di meja kasir). Waktu pemesanan dibatasi <strong>10 menit</strong> per sesi.</p>
+
+      <div class="stock-banner">
+        <span>Sisa Donat Tersedia di Counter:</span>
+        <strong id="client-stock-preview">0</strong> <span>pcs</span>
+      </div>
+
+      <div class="form-group">
+        <label for="c-name">Nama Pembeli *</label>
+        <input type="text" id="c-name" placeholder="Contoh: Budi">
+      </div>
+      <div class="form-group">
+        <label for="c-phone">Nomor WhatsApp / HP *</label>
+        <input type="tel" id="c-phone" placeholder="Contoh: 081234567890">
+      </div>
+      <div class="form-group">
+        <label for="c-pass">Password Akses Booth *</label>
+        <input type="password" id="c-pass" placeholder="Masukkan password dari kasir">
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="loginClient()">Mulai Order (Sesi 10 Menit)</button>
+    </div>
+
+    <!-- Area Pemesanan Pembeli (Aktif 10 Menit) -->
+    <div id="client-order-box" class="hidden">
+      <div class="session-bar">
+        <div>
+          <strong id="active-client-label">Pembeli</strong><br>
+          <small id="active-client-phone"></small>
+        </div>
+        <div class="timer-box">
+          <small>Sisa Waktu Sesi</small>
+          <div id="session-timer">10:00</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-danger" onclick="logoutClient(false)">Keluar</button>
+      </div>
+
+      <div class="stock-banner">
+        <span>Stok Donat di Counter Saat Ini:</span>
+        <strong id="client-stock-live">0</strong> <span>pcs</span>
+      </div>
+
+      <!-- Langkah 1: Pilih Paket / Satuan -->
+      <div class="card">
+        <h3 class="card-title">1. Pilih Paket / Satuan Donat</h3>
+        <div id="package-options" class="pkg-grid"></div>
+      </div>
+
+      <!-- Langkah 2: Pilih Glaze (Wajib 1) & Topping (Single / Campur) -->
+      <div class="card">
+        <h3 class="card-title">2. Pilih Glaze (Pilih 1) &amp; Topping (Bisa Campur)</h3>
+        
+        <div class="sub-label">Pilih Glaze (Hanya 1 pilihan):</div>
+        <div id="glaze-options" class="chip-group"></div>
+
+        <div class="sub-label" style="margin-top:12px;">Pilih Topping (Bisa pilih 1 atau campur beberapa):</div>
+        <div id="topping-options" class="chip-group"></div>
+
+        <div class="form-group" style="margin-top:12px;">
+          <label for="c-note">Catatan Pesanan (Opsional)</label>
+          <input type="text" id="c-note" placeholder="Contoh: Glaze jangan terlalu manis / pisah box">
+        </div>
+
+        <button type="button" class="btn btn-success btn-block" onclick="addToCart()">+ Tambah ke Keranjang</button>
+      </div>
+
+      <!-- Langkah 3: Keranjang & Kirim ke Kasir -->
+      <div class="card">
+        <h3 class="card-title">3. Keranjang Pesanan Anda</h3>
+        <div id="client-cart-list" class="empty-msg">Belum ada pesanan dipilih.</div>
+        <div class="cart-summary">
+          <div>Total Donat: <strong id="cart-total-donuts">0</strong> pcs</div>
+          <div>Total Bayar: <strong id="cart-total-price">Rp 0</strong></div>
+        </div>
+        <button type="button" class="btn btn-primary btn-block" id="btn-submit-order" onclick="submitClientOrder()">Kirim Pesanan ke Kasir</button>
+      </div>
+
+      <!-- Status Pesanan Terakhir Pembeli -->
+      <div class="card" id="client-last-order-card">
+        <h3 class="card-title">Status Pesanan Anda</h3>
+        <div id="client-order-status-box" class="empty-msg">Silakan lakukan pembayaran di kasir setelah mengirim pesanan.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- 2. PORTAL KASIR (COUNTER, CETAK STRUK & WA)               -->
+  <!-- ========================================================= -->
+  <section id="portal-kasir" class="portal-section hidden">
+    <!-- Login Kasir -->
+    <div id="kasir-login-box" class="card">
+      <h2 class="card-title">Login Kasir Counter</h2>
+      <div class="form-group">
+        <label for="k-pin">PIN Kasir</label>
+        <input type="password" id="k-pin" placeholder="Masukkan PIN Kasir (Default: 1234)">
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="loginKasir()">Masuk ke Kasir</button>
+    </div>
+
+    <!-- Dashboard Kasir -->
+    <div id="kasir-main-box" class="hidden">
+      <div class="role-header">
+        <strong>KASIR — DONAT KENTANG OHANA</strong>
+        <button type="button" class="btn btn-sm btn-danger" onclick="logoutKasir()">Logout</button>
+      </div>
+
+      <!-- Monitor Stok Live Counter -->
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <small>Kiriman Owner</small>
+          <div class="kpi-val" id="k-stock-sent">0</div>
+        </div>
+        <div class="kpi-box">
+          <small>Terjual (Lunas)</small>
+          <div class="kpi-val" id="k-stock-sold">0</div>
+        </div>
+        <div class="kpi-box kpi-highlight" id="k-stock-remain-box">
+          <small>SISA DI COUNTER</small>
+          <div class="kpi-val" id="k-stock-remain">0</div>
+        </div>
+      </div>
+
+      <!-- Sub-tab Kasir -->
+      <div class="sub-tabs">
+        <button type="button" class="sub-btn active" onclick="switchKasirTab('orders', this)">Antrean &amp; Bayar</button>
+        <button type="button" class="sub-btn" onclick="switchKasirTab('walkin', this)">+ Input Manual</button>
+        <button type="button" class="sub-btn" onclick="switchKasirTab('qr', this)">Barcode QR Pembeli</button>
+      </div>
+
+      <!-- Tab 1: Antrean Order Live -->
+      <div id="kasir-tab-orders">
+        <div class="card">
+          <h3 class="card-title">Pesanan Masuk (Menunggu Pembayaran)</h3>
+          <div id="kasir-pending-list" class="empty-msg">Belum ada pesanan baru masuk.</div>
+        </div>
+        <div class="card">
+          <h3 class="card-title">Transaksi Lunas Hari Ini</h3>
+          <div id="kasir-paid-list" class="empty-msg">Belum ada transaksi lunas hari ini.</div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Input Order Langsung oleh Kasir -->
+      <div id="kasir-tab-walkin" class="hidden">
+        <div class="card">
+          <h3 class="card-title">Input Order Langsung di Kasir</h3>
+          <div class="form-group">
+            <label for="wk-name">Nama Pembeli</label>
+            <input type="text" id="wk-name" placeholder="Nama pembeli (Default: Pelanggan Booth)">
+          </div>
+          <div class="form-group">
+            <label for="wk-phone">No. HP / WA Pembeli (Untuk Kirim Struk)</label>
+            <input type="tel" id="wk-phone" placeholder="Contoh: 081234567890">
+          </div>
+          <div class="form-group">
+            <label for="wk-pkg">Pilih Paket / Satuan</label>
+            <select id="wk-pkg"></select>
+          </div>
+          <div class="form-group">
+            <label for="wk-qty">Jumlah Paket / Biji</label>
+            <input type="number" id="wk-qty" value="1" min="1">
+          </div>
+          <div class="sub-label">Pilih Glaze (1 Pilihan):</div>
+          <div id="wk-glaze-options" class="chip-group"></div>
+          <div class="sub-label" style="margin-top:10px;">Pilih Topping (Single / Campur):</div>
+          <div id="wk-topping-options" class="chip-group"></div>
+          <button type="button" class="btn btn-primary btn-block" style="margin-top:12px;" onclick="submitWalkinOrder()">Buat Order &amp; Masuk Antrean Bayar</button>
+        </div>
+      </div>
+
+      <!-- Tab 3: Barcode QR Akses Pembeli -->
+      <div id="kasir-tab-qr" class="hidden">
+        <div class="card text-center">
+          <h3 class="card-title">Scan Barcode untuk Order Mandiri</h3>
+          <p class="info-text">Arahkan kamera HP pembeli ke QR Code ini (Batas waktu akses 10 menit/sesi).</p>
+          <div id="qrcode-container" class="qr-box"></div>
+          <div class="qr-pass-info">
+            Password Akses Booth Aktif: <strong id="qr-active-pass">-</strong>
+          </div>
+          <button type="button" class="btn btn-secondary" onclick="window.print()">Cetak Poster QR Meja</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ========================================================= -->
+  <!-- 3. PORTAL OWNER (STOK, HARGA, MENU & LAPORAN LIVE)        -->
+  <!-- ========================================================= -->
+  <section id="portal-owner" class="portal-section hidden">
+    <!-- Login Owner -->
+    <div id="owner-login-box" class="card">
+      <h2 class="card-title">Login Owner — Donat Kentang Ohana</h2>
+      <div class="form-group">
+        <label for="o-pass">Password Owner</label>
+        <input type="password" id="o-pass" placeholder="Masukkan Password Owner (Default: ohana2026)">
+      </div>
+      <button type="button" class="btn btn-primary btn-block" onclick="loginOwner()">Masuk Dashboard Owner</button>
+    </div>
+
+    <!-- Dashboard Owner -->
+    <div id="owner-main-box" class="hidden">
+      <div class="role-header">
+        <strong>OWNER DASHBOARD — LIVE</strong>
+        <button type="button" class="btn btn-sm btn-danger" onclick="logoutOwner()">Logout</button>
+      </div>
+
+      <!-- Ringkasan Live Detik Ini -->
+      <div class="kpi-grid">
+        <div class="kpi-box">
+          <small>Stok Dikirim</small>
+          <div class="kpi-val" id="o-stock-sent">0</div>
+        </div>
+        <div class="kpi-box">
+          <small>Terjual Hari Ini</small>
+          <div class="kpi-val" id="o-stock-sold">0</div>
+        </div>
+        <div class="kpi-box kpi-highlight">
+          <small>SISA DI COUNTER</small>
+          <div class="kpi-val" id="o-stock-remain">0</div>
+        </div>
+      </div>
+
+      <!-- Sub-tab Owner -->
+      <div class="sub-tabs">
+        <button type="button" class="sub-btn active" onclick="switchOwnerTab('live', this)">Laporan Live</button>
+        <button type="button" class="sub-btn" onclick="switchOwnerTab('stock', this)">Kirim Stok</button>
+        <button type="button" class="sub-btn" onclick="switchOwnerTab('menu', this)">Harga &amp; Topping</button>
+        <button type="button" class="sub-btn" onclick="switchOwnerTab('security', this)">Password</button>
+      </div>
+
+      <!-- Tab Owner 1: Transaksi & Laporan Live (Detik, Hari, Minggu, Bulan) -->
+      <div id="owner-tab-live">
+        <div class="card">
+          <h3 class="card-title">Filter Laporan Penjualan Live</h3>
+          <div class="filter-bar">
+            <button type="button" class="filter-btn active" onclick="setReportFilter('today', this)">Hari Ini (Live)</button>
+            <button type="button" class="filter-btn" onclick="setReportFilter('week', this)">Per Minggu (7 Hari)</button>
+            <button type="button" class="filter-btn" onclick="setReportFilter('month', this)">Per Bulan (30 Hari)</button>
+            <button type="button" class="filter-btn" onclick="setReportFilter('all', this)">Semua</button>
+          </div>
+
+          <div class="kpi-grid" style="margin-top:10px;">
+            <div class="kpi-box">
+              <small>Total Omzet</small>
+              <div class="kpi-val-sm" id="rep-revenue">Rp 0</div>
+            </div>
+            <div class="kpi-box">
+              <small>Transaksi Lunas</small>
+              <div class="kpi-val-sm" id="rep-count">0</div>
+            </div>
+            <div class="kpi-box">
+              <small>Donat Terjual</small>
+              <div class="kpi-val-sm" id="rep-donuts">0 pcs</div>
+            </div>
+          </div>
+
+          <button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="exportReportCSV()">Download Laporan (CSV / Excel)</button>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Rincian Transaksi Real-Time</h3>
+          <div id="owner-tx-list" class="empty-msg">Belum ada transaksi pada periode ini.</div>
+        </div>
+      </div>
+
+      <!-- Tab Owner 2: Input Pengiriman Stok Donat ke Stand -->
+      <div id="owner-tab-stock" class="hidden">
+        <div class="card">
+          <h3 class="card-title">Input Pengiriman Donat ke Stand Jualan</h3>
+          <p class="info-text">Setiap jumlah donat yang Anda kirim otomatis menambah counter stok di layar Kasir dan Pembeli secara real-time.</p>
+          <div class="form-group">
+            <label for="o-add-stock">Tambah Jumlah Donat Dikirim (pcs)</label>
+            <input type="number" id="o-add-stock" placeholder="Contoh: 60" min="1">
+          </div>
+          <div class="form-group">
+            <label for="o-stock-note">Keterangan Pengiriman (Opsional)</label>
+            <input type="text" id="o-stock-note" placeholder="Contoh: Kloter 1 Pagi / Kloter 2 Sore">
+          </div>
+          <button type="button" class="btn btn-success btn-block" onclick="ownerAddStock()">+ Kirim Stok ke Counter</button>
+
+          <hr class="divider">
+          <h4 class="sub-label">Reset / Tutup Buku Stok Harian</h4>
+          <p class="info-text">Gunakan tombol ini saat memulai hari jualan baru agar counter kiriman &amp; terjual harian mulai dari 0.</p>
+          <button type="button" class="btn btn-danger btn-block" onclick="ownerResetDailyStock()">Reset Counter Stok Harian</button>
+
+          <h4 class="sub-label" style="margin-top:14px;">Riwayat Pengiriman Stok</h4>
+          <div id="owner-stock-history" class="empty-msg">Belum ada riwayat pengiriman stok.</div>
+        </div>
+      </div>
+
+      <!-- Tab Owner 3: Edit Harga, Glaze & Topping -->
+      <div id="owner-tab-menu" class="hidden">
+        <div class="card">
+          <h3 class="card-title">Edit Harga Paket &amp; Satuan (Live)</h3>
+          <div class="form-group">
+            <label for="price-p3">Harga Paket 3 Donat (Rp)</label>
+            <input type="number" id="price-p3" value="11000">
+          </div>
+          <div class="form-group">
+            <label for="price-p6">Harga Paket 6 Donat (Rp)</label>
+            <input type="number" id="price-p6" value="22000">
+          </div>
+          <div class="form-group">
+            <label for="price-p1">Harga Satuan / 1 Biji Donat (Rp)</label>
+            <input type="number" id="price-p1" value="4000">
+          </div>
+          <button type="button" class="btn btn-primary btn-block" onclick="savePrices()">Simpan Perubahan Harga</button>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Kelola Varian Glaze (Pembeli Pilih 1)</h3>
+          <div id="owner-glaze-list"></div>
+          <div class="inline-add">
+            <input type="text" id="new-glaze-name" placeholder="Nama Glaze baru...">
+            <button type="button" class="btn btn-success" onclick="addGlazeItem()">+ Tambah</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3 class="card-title">Kelola Varian Topping (Bisa Campur)</h3>
+          <div id="owner-topping-list"></div>
+          <div class="inline-add">
+            <input type="text" id="new-topping-name" placeholder="Nama Topping baru...">
+            <button type="button" class="btn btn-success" onclick="addToppingItem()">+ Tambah</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Owner 4: Pengaturan Password -->
+      <div id="owner-tab-security" class="hidden">
+        <div class="card">
+          <h3 class="card-title">Pengaturan Password Akses</h3>
+          <div class="form-group">
+            <label for="set-client-pass">Password Akses Pembeli (Scan Barcode)</label>
+            <input type="text" id="set-client-pass" placeholder="Password untuk pembeli di booth">
+          </div>
+          <div class="form-group">
+            <label for="set-kasir-pin">PIN Akses Kasir</label>
+            <input type="text" id="set-kasir-pin" placeholder="PIN Kasir">
+          </div>
+          <div class="form-group">
+            <label for="set-owner-pass">Password Akses Owner</label>
+            <input type="text" id="set-owner-pass" placeholder="Password Owner">
+          </div>
+          <button type="button" class="btn btn-primary btn-block" onclick="savePasswords()">Simpan Semua Password</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- MODAL PEMBAYARAN KASIR -->
+  <div id="payment-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <h3 class="card-title">Konfirmasi Pembayaran Kasir</h3>
+      <div id="modal-order-detail" class="modal-detail"></div>
+      <div class="form-group">
+        <label for="pay-method">Metode Pembayaran</label>
+        <select id="pay-method" onchange="toggleCashInput()">
+          <option value="TUNAI">Tunai (Cash)</option>
+          <option value="QRIS">QRIS / Transfer</option>
+        </select>
+      </div>
+      <div class="form-group" id="cash-input-group">
+        <label for="pay-cash">Uang Diterima (Rp)</label>
+        <input type="number" id="pay-cash" onkeyup="calcChange()" onchange="calcChange()">
+        <div class="change-display">Kembalian: <strong id="pay-change">Rp 0</strong></div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="closePaymentModal()">Batal</button>
+        <button type="button" class="btn btn-success" onclick="confirmPayment()">Lunas &amp; Potong Stok</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- AREA KHUSUS CETAK STRUK THERMAL (58mm / 80mm) -->
+<div id="print-area"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
