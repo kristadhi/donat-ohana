@@ -10,7 +10,7 @@
 var FIREBASE_CONFIG = {
   apiKey: "ISI_API_KEY_FIREBASE_ANDA",
   authDomain: "ISI_PROJECT_ID.firebaseapp.com",
-  databaseURL: "ISI_DENGAN_DATABASE_URL_FIREBASE_ANDA",
+  databaseURL: "https://donat-ohana-pos-default-rtdb.asia-southeast1.firebasedatabase.app/",
   projectId: "ISI_PROJECT_ID"
 };
 
